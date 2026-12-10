@@ -13,7 +13,7 @@ import {
   desktopUpdateMetadataFilename,
   resolveDesktopUploadConfig,
 } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
-import { desktopTargetBuildPaths } from './desktop-build-paths.mjs'
+import { desktopTargetBuildPaths, requirePublishTarget } from './desktop-build-paths.mjs'
 import { validateDesktopBuildVersion } from './desktop-build-version.mjs'
 
 export type { DesktopUploadArtifact, DesktopUploadPlan } from '@deepseek-ai/dsh-desktop-publisher/desktop-upload-types.ts'
@@ -24,7 +24,7 @@ const TARGETS = {
   'mac-arm64': { platform: 'darwin', arch: 'arm64', os: 'mac' },
   'mac-x64': { platform: 'darwin', arch: 'x64', os: 'mac' },
   'win-x64': { platform: 'win32', arch: 'x64', os: 'win' },
-} as const satisfies Record<DesktopPackageTargetName, {
+} as const satisfies Record<Exclude<DesktopPackageTargetName, 'linux-x64'>, {
   readonly platform: NodeJS.Platform
   readonly arch: string
   readonly os: string
@@ -161,7 +161,8 @@ export async function createDesktopUploadPlan(
   targetName: DesktopPackageTargetName,
   options: DesktopUploadPlanOptions = {},
 ): Promise<DesktopUploadPlan> {
-  const target = TARGETS[targetName]
+  const publishTarget = requirePublishTarget(targetName)
+  const target = TARGETS[publishTarget]
   if (target === undefined) {
     throw new Error(`desktop upload: unsupported target ${String(targetName)}`)
   }
@@ -177,7 +178,7 @@ export async function createDesktopUploadPlan(
 
   const update = resolveDesktopUploadConfig(environment, target.platform, target.arch)
   const buildRecord = await jsonFile(
-    join(artifactsRoot, desktopBuildRecordFilename(targetName)),
+    join(artifactsRoot, desktopBuildRecordFilename(publishTarget)),
     `${targetName} package completion record`,
   )
   // Packaging wrote the version it published; reading it back keeps release settings out of shell variables.
@@ -267,11 +268,11 @@ export async function createDesktopUploadPlan(
     contents: dump(published),
   }
   artifacts.push(channelArtifact)
-  const latestFilename = desktopLatestInstallerFilename(targetName)
+  const latestFilename = desktopLatestInstallerFilename(publishTarget)
   const latestKey = `desktop/${latestFilename}`
   return {
     environment: update.environment,
-    target: targetName,
+    target: publishTarget,
     version: buildVersion,
     publicUrl: options.latest ? `${update.origin}/${latestKey}` : update.publicUrl,
     bucket: update.bucket,

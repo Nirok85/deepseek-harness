@@ -68,7 +68,9 @@ export function createElectronBuilderConfig(
   if (skipNotarization && (unsigned || resolvedPlatform !== 'darwin')) throw new Error('Skipping notarization requires a signed macOS build')
   const packagesMacOS = targetPlatform === 'darwin' || (targetPlatform === undefined && hostPlatform === 'darwin')
   const packagesWindows = resolvedPlatform === 'win32'
-  const policy = packagesMacOS && unsigned ? undefined : resolveDesktopPolicyEnvironment(env)
+  const packagesLinux = resolvedPlatform === 'linux'
+  // Linux is packaged unsigned with no mandatory-update service, so no policy is embedded.
+  const policy = unsigned && (packagesMacOS || packagesLinux) ? undefined : resolveDesktopPolicyEnvironment(env)
   if (resolvedPlatform === 'win32') installWindowsDirectoryInstaller()
   const macOSSigning = packagesMacOS && !unsigned ? resolveMacOSSigningEnvironment(env) : undefined
   if (packagesMacOS && !unsigned && !skipNotarization) resolveMacOSNotarizationEnvironment(env)
@@ -85,7 +87,10 @@ export function createElectronBuilderConfig(
     '**/node_modules/@deepseek-ai/dsh-cua-macos/native/bin/**/*',
     // Windows starts the Computer Use helper from its publish directory, where the executable reads the
     // configuration files beside it from disk. ASAR entries are invisible to that process.
-    '**/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/**/*']
+    '**/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/**/*',
+    // The Landlock launcher has no file extension, so the generic native globs do not unpack it.
+    // ASAR entries cannot be executed, and the Linux bash sandbox starts this launcher directly.
+    '**/node_modules/@deepseek-ai/node-addon-system-*/bin/**/*']
   const windowsSigner = packagesWindows && !unsigned
     ? createWindowsTokenSigner({
         certificateFile: env.DSH_DESKTOP_WINDOWS_CER_FILE,
@@ -169,8 +174,9 @@ export function createElectronBuilderConfig(
     extraResources: [
       { from: buildPaths.runtime, to: 'runtime' },
       { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
-      // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
+      // Windows and Linux open a hidden window from the tray; macOS keeps the Dock and ships no menu bar icon.
       ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
+      ...(packagesLinux ? [{ from: fileURLToPath(new URL('../resources/tray-linux.png', import.meta.url)), to: 'tray-linux.png' }] : []),
     ],
     mac: {
       icon: fileURLToPath(new URL('../resources/icon-macos.png', import.meta.url)),
@@ -262,8 +268,23 @@ export function createElectronBuilderConfig(
       target: ['nsis'],
     },
     linux: {
+      // One 1024 px PNG; electron-builder derives the icon sizes the desktop entry and AppImage need.
+      icon: fileURLToPath(new URL('../resources/icon.png', import.meta.url)),
+      executableName: 'deepseek-harness',
       category: 'Development',
-      target: ['AppImage'],
+      synopsis: 'DeepSeek Harness agent workspace',
+      description: 'Desktop shell for a bundled dsh runtime and external plugins.',
+      target: ['AppImage', 'tar.gz'],
+      // The legacy AppImage toolset adds --no-sandbox by default; the harness keeps Chromium's sandbox.
+      executableArgs: [],
+      desktop: {
+        entry: {
+          Name: 'DeepSeek Harness',
+          Comment: 'DeepSeek Harness agent workspace',
+          Categories: 'Development;',
+          StartupWMClass: 'deepseek-harness',
+        },
+      },
     },
     nsis: {
       uninstallDisplayName: '${productName}',

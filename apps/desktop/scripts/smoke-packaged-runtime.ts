@@ -12,10 +12,17 @@ const { values } = parseArgs({ options: { unsigned: { type: 'boolean', default: 
 const target = resolveDesktopBuildTarget()
 const windows = target === 'win-x64'
 const artifacts = desktopArtifactOutput(paths, { unsigned: values.unsigned, skipNotarization: values['skip-notarization'] }).directory
-const application = windows ? join(artifacts, 'win-unpacked')
-  : join(artifacts, target === 'mac-arm64' ? 'mac-arm64' : 'mac', 'DeepSeek Harness.app', 'Contents')
-const resources = join(application, windows ? 'resources' : 'Resources')
-const executable = windows ? join(application, 'DeepSeek Harness.exe') : join(application, 'MacOS', 'DeepSeek Harness')
+/** Packaged application layout per release target, relative to the artifact directory. */
+const APPLICATION_LAYOUTS = {
+  'mac-arm64': { root: join('mac-arm64', 'DeepSeek Harness.app', 'Contents'), resources: 'Resources', executable: join('MacOS', 'DeepSeek Harness') },
+  'mac-x64': { root: join('mac', 'DeepSeek Harness.app', 'Contents'), resources: 'Resources', executable: join('MacOS', 'DeepSeek Harness') },
+  'win-x64': { root: 'win-unpacked', resources: 'resources', executable: 'DeepSeek Harness.exe' },
+  'linux-x64': { root: 'linux-unpacked', resources: 'resources', executable: 'deepseek-harness' },
+}
+const layout = APPLICATION_LAYOUTS[target]
+const application = join(artifacts, layout.root)
+const resources = join(application, layout.resources)
+const executable = join(application, layout.executable)
 const descriptor = await verifyDesktopRuntime(paths.dsh, readDesktopRuntime(paths.dsh).release.version,
   resolveDesktopPackageTarget(target))
 if (windows && !values.unsigned) await verifyWindowsCode(application)

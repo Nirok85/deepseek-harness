@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util'
 import type { DesktopPackageTargetName } from './package-target.ts'
 import { createDesktopCos } from '@deepseek-ai/dsh-desktop-publisher/desktop-cos.ts'
 import { requiredEnvironmentValue, resolveDesktopAutoUpdateEnvironment, resolveDesktopUploadConfig } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
-import { desktopTargetPlatform } from './desktop-build-paths.mjs'
+import { desktopTargetPlatform, requirePublishTarget } from './desktop-build-paths.mjs'
 import { loadDesktopPackageEnvironment } from './desktop-package-environment.mjs'
 import { createDesktopUploadPlan, type DesktopUploadPlan } from './desktop-upload-plan.ts'
 import { desktopReleaseTag, tagDesktopRelease } from './desktop-release-tag.ts'
@@ -38,7 +38,7 @@ export function resolveCredentialUploadEnvironment(
   selected: 'test' | 'production', bucket: string,
   target: DesktopPackageTargetName,
 ): NodeJS.ProcessEnv {
-  const { platform, arch } = desktopTargetPlatform(target)
+  const { platform, arch } = desktopTargetPlatform(requirePublishTarget(target))
   const destination = resolveDesktopUploadConfig(fileEnvironment, platform, arch)
   if (destination.environment !== selected || destination.bucket !== bucket) {
     throw new DesktopUploadUsageError('desktop upload: credential launcher deployment or bucket differs from the packaged release destination')
@@ -79,13 +79,13 @@ export async function uploadDesktopTarget(args: string[]): Promise<void> {
   if (target === undefined || positionals.length !== 1) {
     throw new DesktopUploadUsageError('desktop upload: expected exactly one target')
   }
-  const name = targetName(target)
+  const name = requirePublishTarget(targetName(target))
   if (values['purge-only'] && !values.latest) {
     throw new DesktopUploadUsageError('desktop upload: --purge-only requires --latest')
   }
   let fileEnvironment: NodeJS.ProcessEnv
   try {
-    fileEnvironment = loadDesktopPackageEnvironment(desktopTargetPlatform(name).platform)
+    fileEnvironment = loadDesktopPackageEnvironment(name === 'win-x64' ? 'win32' : 'darwin')
   } catch (error) {
     throw new DesktopUploadUsageError('Cannot load target dotenv; check the target dotenv file and release settings.')
   }

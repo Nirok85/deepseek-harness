@@ -21,6 +21,23 @@ export interface DesktopElectronBuilderConfig {
     { readonly from: string, readonly to: 'icon.png' },
     ...{ readonly from: string, readonly to: 'tray.ico' }[],
   ]
+  readonly linux: {
+    readonly icon: string
+    readonly executableName: string
+    readonly category: string
+    readonly synopsis: string
+    readonly description: string
+    readonly target: readonly string[]
+    readonly executableArgs: readonly string[]
+    readonly desktop: {
+      readonly entry: {
+        readonly Name: string
+        readonly Comment: string
+        readonly Categories: string
+        readonly StartupWMClass: string
+      }
+    }
+  }
   readonly mac: {
     readonly extendInfo: {
       readonly CFBundleLocalizations: readonly string[]
