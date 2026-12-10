@@ -16,6 +16,16 @@ import { discardDesktopUpdate } from './updates/electron-updater/discard.ts'
 
 const { autoUpdater } = electronUpdater
 
+/**
+ * Whether this installation ships an update feed. Unsigned builds, including every Linux package,
+ * carry no feed, so scheduled checks must not report a missing source as a failure.
+ * @returns True when the packaged application has an update source.
+ */
+export function hasDesktopUpdateSource(): boolean {
+  const resources = process.resourcesPath
+  return app.isPackaged && typeof resources === 'string' && existsSync(join(resources, 'app-update.yml'))
+}
+
 /** Owns one updater target until its download and installation settle. */
 export class DesktopUpdateCoordinator {
   private current: DesktopUpdateState = { phase: 'idle' }
@@ -64,7 +74,7 @@ export class DesktopUpdateCoordinator {
     private readonly publish: (state: DesktopUpdateState) => DesktopUpdateState,
     private readonly beforeRestart: () => Promise<boolean>,
     private readonly updater: AppUpdater = autoUpdater,
-    private readonly enabled: () => boolean = () => app.isPackaged && existsSync(join(process.resourcesPath, 'app-update.yml')),
+    private readonly enabled: () => boolean = hasDesktopUpdateSource,
     private readonly currentVersion: () => string = () => app.getVersion(),
     private readonly downloadResult?: (success: boolean, reason?: string) => void,
     private channel: DesktopUpdateChannel = 'nightly',
