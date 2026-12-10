@@ -112,6 +112,26 @@ jobs:
           PACKAGE_VERSION: ${{ steps.settings.outputs.version }}
         run: pnpm run package:desktop:linux:x64 --build-version "$PACKAGE_VERSION"
 
+      # Packaging only proves the payload; this starts the real window on a virtual display.
+      # continue-on-error keeps a headless-runner quirk from discarding otherwise valid artifacts.
+      - name: Launch the AppImage under Xvfb
+        continue-on-error: true
+        if: success()
+        run: |
+          set +e
+          app=$(ls apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts/*.AppImage | head -n 1)
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb
+          export DSH_HOME="$RUNNER_TEMP/dsh-launch-smoke"
+          timeout 40s xvfb-run -a "$app" --appimage-extract-and-run --no-sandbox > "$RUNNER_TEMP/appimage.log" 2>&1
+          status=$?
+          echo "AppImage exit status: $status (124 means it stayed running until the timeout)"
+          tail -n 40 "$RUNNER_TEMP/appimage.log"
+          if [ "$status" -ne 124 ]; then
+            echo "::error::The packaged application exited before the launch smoke timeout"
+            exit 1
+          fi
+
       - name: Retain packaging diagnostics
         continue-on-error: true
         if: always() && steps.checkout.outcome == 'success'
