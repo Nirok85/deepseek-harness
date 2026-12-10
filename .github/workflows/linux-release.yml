@@ -1,0 +1,59 @@
+name: Release Desktop · Linux
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: '打包运行 ID：该运行必须成功，并保留 linux-*-unsigned-* 产物'
+        type: string
+        required: true
+      tag:
+        description: '发布标签：例如 linux-v0.2.3-alpha.4.20261210.3.1'
+        type: string
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # Artifact bytes stay on GitHub; the runner only moves them into the release.
+      - uses: actions/download-artifact@v8.0.1
+        with:
+          pattern: linux-*-unsigned-*
+          path: release
+          merge-multiple: true
+          run-id: ${{ inputs.run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Checksum and list artifacts
+        run: |
+          cd release
+          sha256sum -- * > SHA256SUMS.txt
+          ls -lh
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+          PACKAGE_RUN: ${{ inputs.run_id }}
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --title "DeepSeek Harness for Linux (unsigned)" \
+            --notes-file .github/linux-release-notes.md \
+            release/*
+          echo "Packaged from run $PACKAGE_RUN" >> "$GITHUB_STEP_SUMMARY"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name) \(.size)"' >> "$GITHUB_STEP_SUMMARY"
