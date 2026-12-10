@@ -28,6 +28,8 @@ export interface DesktopElectronBuilderConfig {
     readonly synopsis: string
     readonly description: string
     readonly target: readonly string[]
+    readonly maintainer: string
+    readonly vendor: string
     readonly executableArgs: readonly string[]
     readonly desktop: {
       readonly entry: {

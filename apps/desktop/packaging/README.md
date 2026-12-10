@@ -97,9 +97,10 @@ pnpm run package:desktop:mac:arm64
 pnpm run package:desktop:mac:x64
 pnpm run package:desktop:win:x64
 pnpm run package:desktop:linux:x64
+pnpm run package:desktop:linux:arm64
 ```
 
-The macOS arm64 command requires Apple Silicon. The macOS x64 command runs on Intel macOS or Apple Silicon with Rosetta. The Windows x64 command requires Windows x64. The Linux x64 command requires Linux x64 and always builds unsigned; it produces an AppImage and a tar.gz and reads no dotenv release settings, because Linux has no code signing, notarization, mandatory-update policy, or auto-update feed.
+The macOS arm64 command requires Apple Silicon. The macOS x64 command runs on Intel macOS or Apple Silicon with Rosetta. The Windows x64 command requires Windows x64. The Linux x64 and arm64 commands each require a matching Linux build host and always build unsigned; they produce an AppImage, a deb, and a tar.gz, and read no dotenv release settings, because Linux has no code signing, notarization, mandatory-update policy, or auto-update feed.
 
 Both release and local unsigned macOS DMGs use LZMA compression (`dmg.format: 'ULMO'`) in [the electron-builder configuration](../scripts/electron-builder-config.mjs). A [build-time patch](../../../patches/app-builder-lib@26.17.0.patch) adds this format to the pinned builder's validation and TypeScript declarations.
 
@@ -155,11 +156,11 @@ The installer copies its startup script into `runner/dsh-service`, sets the serv
 
 ## Linux unsigned packaging
 
-The `Package Desktop · Linux · x64` [manual workflow](../../../.github/workflows/linux-package.yml) runs on a GitHub-hosted `ubuntu-24.04` runner because Linux packaging needs no signing hardware. It builds the unsigned AppImage and tar.gz for `linux-x64`, retains them for 14 days, and publishes nothing; `version_mode` defaults to `build-number` and `build_version` is required only for `manual`. There is no push or PR trigger. Dispatch a branch under test with `gh workflow run linux-package.yml --ref <branch> -f source_ref=<branch> -f version_mode=build-number`.
+The `Package Desktop · Linux` [manual workflow](../../../.github/workflows/linux-package.yml) runs on GitHub-hosted runners because Linux packaging needs no signing hardware: `ubuntu-24.04` builds `linux-x64` and `ubuntu-24.04-arm` builds `linux-arm64`. It builds the unsigned AppImage, deb, and tar.gz, retains them for 14 days, and publishes nothing; `version_mode` defaults to `build-number` and `build_version` is required only for `manual`. There is no push or PR trigger. Dispatch a branch under test with `gh workflow run linux-package.yml --ref <branch> -f source_ref=<branch> -f version_mode=build-number`.
 
 A Linux package carries no project signing identity, notarization, mandatory-update policy, or update feed, and `package:linux:x64` rejects a run without `--unsigned`. Runtime parity covers the application menu, the login-shell environment probe, the tray icon that reopens a hidden window, and shortcuts dispatched through the page. Computer Use, the shared-texture frame receiver, and the `dsh` command installer remain macOS and Windows features and report themselves as unavailable.
 
-Artifacts land in `apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts/` as `deepseek-harness-<version>-linux-x86_64.AppImage` and `deepseek-harness-<version>-linux-x64.tar.gz`; the AppImage uses electron-builder's `x86_64` architecture token. A host without FUSE2 runs the AppImage through `--appimage-extract`.
+Artifacts land in `apps/desktop/.desktop-build/targets/linux-<arch>/unsigned-artifacts/` as an AppImage, a deb, and a tarball. The AppImage and deb use electron-builder's `x86_64` and `amd64` architecture tokens while the tarball keeps `x64`; a host without FUSE2 runs the AppImage through `--appimage-extract`.
 
 <a id="unsigned-windows-test-installer"></a>
 

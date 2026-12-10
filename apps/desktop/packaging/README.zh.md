@@ -97,9 +97,10 @@ pnpm run package:desktop:mac:arm64
 pnpm run package:desktop:mac:x64
 pnpm run package:desktop:win:x64
 pnpm run package:desktop:linux:x64
+pnpm run package:desktop:linux:arm64
 ```
 
-macOS arm64 命令要求 Apple Silicon。macOS x64 命令可以在 Intel macOS 或带 Rosetta 的 Apple Silicon 上运行。Windows x64 命令要求 Windows x64。Linux x64 命令要求 Linux x64，且始终生成未签名包；它产出 AppImage 与 tar.gz，不读取 dotenv 发布配置，因为 Linux 没有代码签名、公证、强制更新策略或自动更新源。
+macOS arm64 命令要求 Apple Silicon。macOS x64 命令可以在 Intel macOS 或带 Rosetta 的 Apple Silicon 上运行。Windows x64 命令要求 Windows x64。Linux x64 与 arm64 命令各自要求匹配的 Linux 构建主机，且始终生成未签名包；它们产出 AppImage、deb 与 tar.gz，不读取 dotenv 发布配置，因为 Linux 没有代码签名、公证、强制更新策略或自动更新源。
 
 macOS 正式发布和本地未签名 DMG 都通过 [electron-builder 配置](../scripts/electron-builder-config.mjs)中的 `dmg.format: 'ULMO'` 使用 LZMA 压缩。[构建时补丁](../../../patches/app-builder-lib@26.17.0.patch)为固定版本 builder 的校验规则和 TypeScript 声明添加此格式。
 
@@ -155,11 +156,11 @@ bash apps/desktop/scripts/macos-runner-service.sh status "$HOME/dsh-ci/runner"
 
 ## Linux 未签名打包
 
-`Package Desktop · Linux · x64` [手动工作流](../../../.github/workflows/linux-package.yml) 在 GitHub 托管的 `ubuntu-24.04` runner 上运行，因为 Linux 打包不需要签名硬件。它为 `linux-x64` 构建未签名 AppImage 与 tar.gz，保留 14 天，不发布任何内容；`version_mode` 默认为 `build-number`，仅 `manual` 需要 `build_version`。该工作流没有 push 或 PR 触发。用 `gh workflow run linux-package.yml --ref <branch> -f source_ref=<branch> -f version_mode=build-number` 分发待测分支。
+`Package Desktop · Linux` [手动工作流](../../../.github/workflows/linux-package.yml) 在 GitHub 托管的 runner 上运行，因为 Linux 打包不需要签名硬件：`ubuntu-24.04` 构建 `linux-x64`，`ubuntu-24.04-arm` 构建 `linux-arm64`。它构建未签名 AppImage、deb 与 tar.gz，保留 14 天，不发布任何内容；`version_mode` 默认为 `build-number`，仅 `manual` 需要 `build_version`。该工作流没有 push 或 PR 触发。用 `gh workflow run linux-package.yml --ref <branch> -f source_ref=<branch> -f version_mode=build-number` 分发待测分支。
 
 Linux 包不携带项目签名身份、公证、强制更新策略或更新源，且 `package:linux:x64` 拒绝未带 `--unsigned` 的运行。运行时对齐覆盖应用菜单、登录 shell 环境探测、可重新打开隐藏窗口的托盘图标，以及由页面分发的快捷键。Computer Use、共享纹理帧接收器与 `dsh` 命令安装仍属于 macOS 和 Windows 功能，并明确报告为不可用。
 
-产物位于 `apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts/`：`deepseek-harness-<version>-linux-x86_64.AppImage` 与 `deepseek-harness-<version>-linux-x64.tar.gz`；AppImage 使用 electron-builder 的 `x86_64` 架构标记。没有 FUSE2 的主机通过 `--appimage-extract` 运行 AppImage。
+产物位于 `apps/desktop/.desktop-build/targets/linux-<arch>/unsigned-artifacts/`，包括 AppImage、deb 与 tar.gz。AppImage 与 deb 分别使用 electron-builder 的 `x86_64` 与 `amd64` 架构标记，tar.gz 保留 `x64`；没有 FUSE2 的主机通过 `--appimage-extract` 运行 AppImage。
 
 <a id="unsigned-windows-test-installer"></a>
 

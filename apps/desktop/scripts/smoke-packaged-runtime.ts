@@ -18,6 +18,7 @@ const APPLICATION_LAYOUTS = {
   'mac-x64': { root: join('mac', 'DeepSeek Harness.app', 'Contents'), resources: 'Resources', executable: join('MacOS', 'DeepSeek Harness') },
   'win-x64': { root: 'win-unpacked', resources: 'resources', executable: 'DeepSeek Harness.exe' },
   'linux-x64': { root: 'linux-unpacked', resources: 'resources', executable: 'deepseek-harness' },
+  'linux-arm64': { root: 'linux-arm64-unpacked', resources: 'resources', executable: 'deepseek-harness' },
 }
 const layout = APPLICATION_LAYOUTS[target]
 const application = join(artifacts, layout.root)

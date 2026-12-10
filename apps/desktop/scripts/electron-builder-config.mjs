@@ -274,7 +274,10 @@ export function createElectronBuilderConfig(
       category: 'Development',
       synopsis: 'DeepSeek Harness agent workspace',
       description: 'Desktop shell for a bundled dsh runtime and external plugins.',
-      target: ['AppImage', 'tar.gz'],
+      target: ['AppImage', 'deb', 'tar.gz'],
+      // Debian metadata requires a maintainer and project URL; the package author carries no email.
+      maintainer: 'Hangzhou DeepSeek Artificial Intelligence Co., Ltd.',
+      vendor: 'DeepSeek',
       // The legacy AppImage toolset adds --no-sandbox by default; the harness keeps Chromium's sandbox.
       executableArgs: [],
       desktop: {

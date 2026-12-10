@@ -1,10 +1,10 @@
-name: Package Desktop · Linux · x64
+name: Package Desktop · Linux
 
 on:
   workflow_dispatch:
     inputs:
       source_ref:
-        description: '打包源码：仓库内分支或 dsh-v* tag；用于产出未签名的 AppImage 与 tar.gz'
+        description: '打包源码：仓库内分支或 dsh-v* tag；用于产出未签名的 AppImage、deb 与 tar.gz'
         type: string
         default: master
         required: true
@@ -29,10 +29,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: linux-desktop-package
-  cancel-in-progress: false
-
 env:
   # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
   DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
@@ -41,9 +37,21 @@ env:
 
 jobs:
   package:
-    # Hosted Ubuntu: Linux packaging needs no signing hardware, so it runs on a standard runner.
-    runs-on: ubuntu-24.04
+    # Linux packaging needs no signing hardware, so it runs on standard hosted runners.
+    # arm64 uses GitHub's arm64 image; the payload's native modules must match the build host.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
+    concurrency:
+      group: linux-desktop-package-${{ matrix.arch }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7.0.1
         id: checkout
@@ -86,9 +94,9 @@ jobs:
       - uses: actions/cache/restore@v6.1.0
         with:
           path: ${{ steps.pnpm-store.outputs.path }}
-          key: ${{ runner.os }}-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          key: ${{ runner.os }}-${{ matrix.arch }}-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: |
-            ${{ runner.os }}-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-
+            ${{ runner.os }}-${{ matrix.arch }}-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-
 
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
@@ -102,24 +110,24 @@ jobs:
           DSH_DESKTOP_UPDATE_CHANNEL: ${{ inputs.update_channel }}
         run: node apps/desktop/scripts/prepare-linux-ci.mjs
 
-      - name: Check packaging configuration and toolchain
+      - name: Check packaging configuration and toolchain (${{ matrix.arch }})
         env:
           PACKAGE_VERSION: ${{ steps.settings.outputs.version }}
-        run: pnpm run package:desktop:linux:x64 --check --build-version "$PACKAGE_VERSION"
+        run: pnpm run package:desktop:linux:${{ matrix.arch }} --check --build-version "$PACKAGE_VERSION"
 
-      - name: Build unsigned AppImage and tarball
+      - name: Build unsigned AppImage, deb, and tarball (${{ matrix.arch }})
         env:
           PACKAGE_VERSION: ${{ steps.settings.outputs.version }}
-        run: pnpm run package:desktop:linux:x64 --build-version "$PACKAGE_VERSION"
+        run: pnpm run package:desktop:linux:${{ matrix.arch }} --build-version "$PACKAGE_VERSION"
 
       # Packaging only proves the payload; this starts the real window on a virtual display.
       # continue-on-error keeps a headless-runner quirk from discarding otherwise valid artifacts.
-      - name: Launch the AppImage under Xvfb
+      - name: Launch the AppImage under Xvfb (${{ matrix.arch }})
         continue-on-error: true
         if: success()
         run: |
           set +e
-          app=$(ls apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts/*.AppImage | head -n 1)
+          app=$(ls apps/desktop/.desktop-build/targets/linux-${{ matrix.arch }}/unsigned-artifacts/*.AppImage | head -n 1)
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb
           export DSH_HOME="$RUNNER_TEMP/dsh-launch-smoke"
@@ -137,20 +145,21 @@ jobs:
         if: always() && steps.checkout.outcome == 'success'
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: linux-package-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          name: linux-${{ matrix.arch }}-package-logs-${{ github.run_id }}-${{ github.run_attempt }}
           include-hidden-files: true
           path: ${{ github.workspace }}/apps/desktop/.desktop-build/packaging-runs/
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Retain unsigned Linux artifacts
+      - name: Retain unsigned Linux artifacts (${{ matrix.arch }})
         if: success()
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: linux-x64-unsigned-${{ steps.settings.outputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: linux-${{ matrix.arch }}-unsigned-${{ steps.settings.outputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
           include-hidden-files: true
           path: |
-            apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts/*.AppImage
-            apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts/*.tar.gz
+            apps/desktop/.desktop-build/targets/linux-${{ matrix.arch }}/unsigned-artifacts/*.AppImage
+            apps/desktop/.desktop-build/targets/linux-${{ matrix.arch }}/unsigned-artifacts/*.deb
+            apps/desktop/.desktop-build/targets/linux-${{ matrix.arch }}/unsigned-artifacts/*.tar.gz
           if-no-files-found: error
           retention-days: 14
