@@ -1,0 +1,136 @@
+name: Package Desktop · Linux · x64
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: '打包源码：仓库内分支或 dsh-v* tag；用于产出未签名的 AppImage 与 tar.gz'
+        type: string
+        default: master
+        required: true
+      update_channel:
+        description: '升级通道：包内渠道标记（稳定版默认 stable；Linux 尚无自动更新源）'
+        type: choice
+        options: [stable, develop, nightly]
+        default: stable
+        required: true
+      version_mode:
+        description: '版本模式：build-number 自动追加构建编号；follow-dsh 跟随 dsh 包版本号；manual 手填'
+        type: choice
+        options: [build-number, follow-dsh, manual]
+        default: build-number
+        required: true
+      build_version:
+        description: '手动版本号：仅 manual 时填写完整版本；须为产品原版本或受支持的预发布后缀'
+        type: string
+        default: ''
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-desktop-package
+  cancel-in-progress: false
+
+env:
+  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+  PRIMARY_NODE_VERSION: '^24.22.3'
+  DSH_TELEMETRY_DISABLED: '1'
+
+jobs:
+  package:
+    # Hosted Ubuntu: Linux packaging needs no signing hardware, so it runs on a standard runner.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7.0.1
+        id: checkout
+        with:
+          persist-credentials: false
+          clean: true
+          ref: ${{ inputs.source_ref }}
+
+      - name: Validate selected source
+        env:
+          PACKAGE_SOURCE_REF: ${{ inputs.source_ref }}
+        run: |
+          case "$PACKAGE_SOURCE_REF" in
+            refs/*|*'@'*) echo "Select a branch or dsh-v* tag, not a SHA or pull-request ref" >&2; exit 1 ;;
+          esac
+          if [ "$(git rev-parse --abbrev-ref HEAD)" = "HEAD" ]; then
+            echo "Detached checkout is not a package source; select a branch or tag" >&2; exit 1
+          fi
+
+      # Keep the Node compile cache off the runner's root partition before the first pnpm call.
+      - name: Redirect Node compile cache to runner temp
+        run: echo "NODE_COMPILE_CACHE=${{ runner.temp }}/node-compile-cache" >> "$GITHUB_ENV"
+
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+
+      - name: Configure pnpm store path
+        id: pnpm-store
+        run: |
+          store_root="$HOME/.local/share/pnpm/store"
+          echo "PNPM_CONFIG_STORE_DIR=$store_root" >> "$GITHUB_ENV"
+          store_path=$(PNPM_CONFIG_STORE_DIR="$store_root" pnpm store path --silent)
+          echo "path=$store_path" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: ${{ runner.os }}-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-
+
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Resolve build version and validate unsigned configuration
+        id: settings
+        env:
+          PACKAGE_SOURCE_REF: ${{ inputs.source_ref }}
+          PACKAGE_VERSION_MODE: ${{ inputs.version_mode }}
+          PACKAGE_BUILD_VERSION: ${{ inputs.build_version }}
+          DSH_DESKTOP_UPDATE_CHANNEL: ${{ inputs.update_channel }}
+        run: node apps/desktop/scripts/prepare-linux-ci.mjs
+
+      - name: Check packaging configuration and toolchain
+        env:
+          PACKAGE_VERSION: ${{ steps.settings.outputs.version }}
+        run: pnpm run package:desktop:linux:x64 --check --build-version "$PACKAGE_VERSION"
+
+      - name: Build unsigned AppImage and tarball
+        env:
+          PACKAGE_VERSION: ${{ steps.settings.outputs.version }}
+        run: pnpm run package:desktop:linux:x64 --build-version "$PACKAGE_VERSION"
+
+      - name: Retain packaging diagnostics
+        continue-on-error: true
+        if: always() && steps.checkout.outcome == 'success'
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: linux-package-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          include-hidden-files: true
+          path: ${{ github.workspace }}/apps/desktop/.desktop-build/packaging-runs/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Retain unsigned Linux artifacts
+        if: success()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: linux-x64-unsigned-${{ steps.settings.outputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
+          include-hidden-files: true
+          path: |
+            apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts/*.AppImage
+            apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts/*.tar.gz
+          if-no-files-found: error
+          retention-days: 14
