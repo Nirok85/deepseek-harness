@@ -1,5 +1,5 @@
 ---
-description: "Build Desktop installers locally or through Windows or macOS Actions, choose deployment and signing mode, and retrieve artifacts and diagnostics. This guide keeps build operations separate from publishing and installed-application qualification. Platform signing details and shared-runner risks must be checked before using hardware credentials."
+description: "Build Desktop installers locally or through Windows, macOS, or Linux Actions, choose deployment and signing mode, and retrieve artifacts and diagnostics. This guide keeps build operations separate from publishing and installed-application qualification. Platform signing details and shared-runner risks must be checked before using hardware credentials."
 ---
 
 # Desktop packaging
@@ -8,7 +8,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Build Desktop installers locally or through Windows or macOS Actions, choose deployment and signing mode, and retrieve artifacts and diagnostics. This guide keeps build operations separate from publishing and installed-application qualification. Platform signing details and shared-runner risks must be checked before using hardware credentials.
+Build Desktop installers locally or through Windows, macOS, or Linux Actions, choose deployment and signing mode, and retrieve artifacts and diagnostics. This guide keeps build operations separate from publishing and installed-application qualification. Platform signing details and shared-runner risks must be checked before using hardware credentials.
 
 ## Table of Contents
 
@@ -17,6 +17,7 @@ Build Desktop installers locally or through Windows or macOS Actions, choose dep
 - [Configuration and local builds](#configuration-and-local-builds)
 - [Windows Actions packaging](#windows-actions)
 - [macOS self-hosted packaging](#macos-actions)
+- [Linux unsigned packaging](#linux-actions)
 - [Unsigned Windows test installer](#unsigned-windows-test-installer)
 - [Local macOS DMG without release signing](#local-macos-dmg-without-release-signing)
 - [macOS release signing and diagnostics](#macos-release-signing)
@@ -95,9 +96,10 @@ Release automation uses fixed target commands so runtime preparation, dsh prepar
 pnpm run package:desktop:mac:arm64
 pnpm run package:desktop:mac:x64
 pnpm run package:desktop:win:x64
+pnpm run package:desktop:linux:x64
 ```
 
-The macOS arm64 command requires Apple Silicon. The macOS x64 command runs on Intel macOS or Apple Silicon with Rosetta. The Windows x64 command requires Windows x64. Linux is not a supported Desktop release target.
+The macOS arm64 command requires Apple Silicon. The macOS x64 command runs on Intel macOS or Apple Silicon with Rosetta. The Windows x64 command requires Windows x64. The Linux x64 command requires Linux x64 and always builds unsigned; it produces an AppImage and a tar.gz and reads no dotenv release settings, because Linux has no code signing, notarization, mandatory-update policy, or auto-update feed.
 
 Both release and local unsigned macOS DMGs use LZMA compression (`dmg.format: 'ULMO'`) in [the electron-builder configuration](../scripts/electron-builder-config.mjs). A [build-time patch](../../../patches/app-builder-lib@26.17.0.patch) adds this format to the pinned builder's validation and TypeScript declarations.
 
@@ -148,6 +150,16 @@ bash apps/desktop/scripts/macos-runner-service.sh status "$HOME/dsh-ci/runner"
 ```
 
 The installer copies its startup script into `runner/dsh-service`, sets the service PATH to Node 24 plus system tools, and uses GitHub's `svc.sh` and `runsvc.sh`. The LaunchAgent survives SSH disconnection, but requires that account's desktop login after reboot and stops on desktop logout. FileVault disk unlock remains an operator step; this does not provide unattended boot. Logs are `runner/dsh-service/stdout.log` and `stderr.log`; verify `Connected to GitHub` and `Listening for Jobs`. To update installed startup code or tool paths, wait until the runner is idle, run `stop`, then `uninstall`, and repeat installation. Neither action unregisters the runner or removes packaging credentials. Uninstall retains `runner/dsh-service` (including logs) and the explicit `.path`; reinstall replaces the startup snapshot and PATH.
+
+<a id="linux-actions"></a>
+
+## Linux unsigned packaging
+
+The `Package Desktop · Linux · x64` [manual workflow](../../../.github/workflows/linux-package.yml) runs on a GitHub-hosted `ubuntu-24.04` runner because Linux packaging needs no signing hardware. It builds the unsigned AppImage and tar.gz for `linux-x64`, retains them for 14 days, and publishes nothing; `version_mode` defaults to `build-number` and `build_version` is required only for `manual`. There is no push or PR trigger. Dispatch a branch under test with `gh workflow run linux-package.yml --ref <branch> -f source_ref=<branch> -f version_mode=build-number`.
+
+A Linux package carries no project signing identity, notarization, mandatory-update policy, or update feed, and `package:linux:x64` rejects a run without `--unsigned`. Runtime parity covers the application menu, the login-shell environment probe, the tray icon that reopens a hidden window, and shortcuts dispatched through the page. Computer Use, the shared-texture frame receiver, and the `dsh` command installer remain macOS and Windows features and report themselves as unavailable.
+
+Artifacts land in `apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts/` as `deepseek-harness-<version>-linux-x86_64.AppImage` and `deepseek-harness-<version>-linux-x64.tar.gz`; the AppImage uses electron-builder's `x86_64` architecture token. A host without FUSE2 runs the AppImage through `--appimage-extract`.
 
 <a id="unsigned-windows-test-installer"></a>
 

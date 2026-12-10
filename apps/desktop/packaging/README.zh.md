@@ -1,5 +1,5 @@
 ---
-description: "在本地或 Windows／macOS Actions 中生成 Desktop 安装包，选择部署与签名模式，并获取产物和诊断。本指南区分构建操作、发布与已安装应用验收。使用硬件凭据前，必须检查平台签名要求与共享 runner 风险。"
+description: "在本地或 Windows、macOS、Linux Actions 中生成 Desktop 安装包，选择部署与签名模式，并获取产物和诊断。本指南区分构建操作、发布与已安装应用验收。使用硬件凭据前，必须检查平台签名要求与共享 runner 风险。"
 ---
 
 # Desktop 打包
@@ -8,7 +8,7 @@ description: "在本地或 Windows／macOS Actions 中生成 Desktop 安装包�
 
 ## 概述
 
-在本地或 Windows／macOS Actions 中生成 Desktop 安装包，选择部署与签名模式，并获取产物和诊断。本指南区分构建操作、发布与已安装应用验收。使用硬件凭据前，必须检查平台签名要求与共享 runner 风险。
+在本地或 Windows、macOS、Linux Actions 中生成 Desktop 安装包，选择部署与签名模式，并获取产物和诊断。本指南区分构建操作、发布与已安装应用验收。使用硬件凭据前，必须检查平台签名要求与共享 runner 风险。
 
 ## 目录
 
@@ -17,6 +17,7 @@ description: "在本地或 Windows／macOS Actions 中生成 Desktop 安装包�
 - [配置与本地构建](#configuration-and-local-builds)
 - [Windows Actions 打包](#windows-actions)
 - [macOS 自托管打包](#macos-actions)
+- [Linux 未签名打包](#linux-actions)
 - [未签名 Windows 测试安装包](#unsigned-windows-test-installer)
 - [无发布签名的本地 macOS DMG](#local-macos-dmg-without-release-signing)
 - [macOS 发布签名与诊断](#macos-release-signing)
@@ -95,9 +96,10 @@ pnpm run package:desktop
 pnpm run package:desktop:mac:arm64
 pnpm run package:desktop:mac:x64
 pnpm run package:desktop:win:x64
+pnpm run package:desktop:linux:x64
 ```
 
-macOS arm64 命令要求 Apple Silicon。macOS x64 命令可以在 Intel macOS 或带 Rosetta 的 Apple Silicon 上运行。Windows x64 命令要求 Windows x64。Linux 不是受支持的 Desktop 发布目标。
+macOS arm64 命令要求 Apple Silicon。macOS x64 命令可以在 Intel macOS 或带 Rosetta 的 Apple Silicon 上运行。Windows x64 命令要求 Windows x64。Linux x64 命令要求 Linux x64，且始终生成未签名包；它产出 AppImage 与 tar.gz，不读取 dotenv 发布配置，因为 Linux 没有代码签名、公证、强制更新策略或自动更新源。
 
 macOS 正式发布和本地未签名 DMG 都通过 [electron-builder 配置](../scripts/electron-builder-config.mjs)中的 `dmg.format: 'ULMO'` 使用 LZMA 压缩。[构建时补丁](../../../patches/app-builder-lib@26.17.0.patch)为固定版本 builder 的校验规则和 TypeScript 声明添加此格式。
 
@@ -148,6 +150,16 @@ bash apps/desktop/scripts/macos-runner-service.sh status "$HOME/dsh-ci/runner"
 ```
 
 安装脚本将启动脚本复制到 `runner/dsh-service`，将服务 PATH 设为 Node 24 和系统工具，并使用 GitHub 的 `svc.sh` 与 `runsvc.sh`。LaunchAgent 在 SSH 断开后继续运行，但重启后需要该账户登录桌面，注销桌面时停止。FileVault 磁盘解锁仍由操作人员完成，这不提供无人值守开机。日志位于 `runner/dsh-service/stdout.log` 和 `stderr.log`；验收时确认出现 `Connected to GitHub` 与 `Listening for Jobs`。更新已安装的启动脚本或工具路径时，等待 runner 空闲，依次执行 `stop`、`uninstall`，再重新安装。这两个操作都不会注销 runner 或删除打包凭据。卸载保留 `runner/dsh-service`（包括日志）和显式 `.path`；重新安装会替换启动快照和 PATH。
+
+<a id="linux-actions"></a>
+
+## Linux 未签名打包
+
+`Package Desktop · Linux · x64` [手动工作流](../../../.github/workflows/linux-package.yml) 在 GitHub 托管的 `ubuntu-24.04` runner 上运行，因为 Linux 打包不需要签名硬件。它为 `linux-x64` 构建未签名 AppImage 与 tar.gz，保留 14 天，不发布任何内容；`version_mode` 默认为 `build-number`，仅 `manual` 需要 `build_version`。该工作流没有 push 或 PR 触发。用 `gh workflow run linux-package.yml --ref <branch> -f source_ref=<branch> -f version_mode=build-number` 分发待测分支。
+
+Linux 包不携带项目签名身份、公证、强制更新策略或更新源，且 `package:linux:x64` 拒绝未带 `--unsigned` 的运行。运行时对齐覆盖应用菜单、登录 shell 环境探测、可重新打开隐藏窗口的托盘图标，以及由页面分发的快捷键。Computer Use、共享纹理帧接收器与 `dsh` 命令安装仍属于 macOS 和 Windows 功能，并明确报告为不可用。
+
+产物位于 `apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts/`：`deepseek-harness-<version>-linux-x86_64.AppImage` 与 `deepseek-harness-<version>-linux-x64.tar.gz`；AppImage 使用 electron-builder 的 `x86_64` 架构标记。没有 FUSE2 的主机通过 `--appimage-extract` 运行 AppImage。
 
 <a id="unsigned-windows-test-installer"></a>
 
